@@ -17,6 +17,7 @@
 - [XML parsing — ElementTree](#-xml-parsing--elementtree)
 - [Pandas — Column Modification & String Cleaning](#-pandas--column-modification--string-cleaning)
 - [Python — Dictionaries](#-python--dictionaries)
+- [Python — Test harness](#-python--test-harness)
 
 ---
 
@@ -550,3 +551,32 @@ for word, column in vocab_pool.items():
 A dict only answers one direction quickly (key → value). Need the other direction often? Build the reverse dict once.
 
 *Added: 2026-11-26 — reverse lookup for matrix A (column number → word)*
+
+---
+
+## 🐍 Python — Test harness
+`[python] [testing] [edge cases] [enumerate] [unpacking]`
+
+My standard way to test edge cases: all cases in one list, one loop, one line of output per case.
+
+```python
+cases = [
+    ("Click Next", "Haga clic en Siguiente"),         # no placeholders
+    ("{0} sent {1}", "{1} envió {0}"),                 # reordered
+    ("{name} shared a file", "{nombre} compartió"),    # translated placeholder
+    ("Save", float('nan')),                            # expected to crash: goes LAST
+]
+
+for number, (source, target) in enumerate(cases, start=1):
+    seg = Segment(source, target)
+    print(number, seg.extract_placeholders(seg.source),
+          seg.extract_placeholders(seg.target), seg.placeholders_match())
+```
+
+- **Predict every case before running.**
+- `for number, (source, target) in ...`: each case is a pair, so it unpacks into two names.
+- `start=1`: count cases from 1, like a human would.
+- Print the **intermediate values** too, not only the final True/False, so you can see *why*.
+- **Reading a traceback:** bottom line = *what* went wrong; the last line from *your* file = *where*.
+
+*Added: 2026-11-27 — placeholder checker, Test step*

@@ -47,7 +47,7 @@ Decided 2026-11-21, for 9 days of 60 minutes (Nov 21–29):
 **Bernoulli link:** "placeholders intact?" is a yes/no per row, so its mean is the TM's placeholder error rate.
 **CAT link:** the tag/placeholder mismatch check in memoQ QA and Xbench.
 **Data:** `parsed_tmx_raw_CleanedUp.csv` (source and target columns). Also unblocks the tabled `{}` decision in the detector.
-**Folder:** `_sideProjects/01_ooo_Intro/`. **Status (2026-11-26):** v0.1, `Segment` class with `__init__`, `extract_placeholders(text)` and `placeholders_match()`; first mismatch found on a test row.
+**File:** `_sideProjects/01_oop_Intro.py`. **Status (2026-11-26):** v0.1, `Segment` class with `__init__`, `extract_placeholders(text)` and `placeholders_match()`; first mismatch found on a test row.
 
 ---
 

@@ -75,7 +75,7 @@ The page fills in the facts automatically from the week's log: **days shown up /
 Rules:
 - The review covers **what was done**, never what was planned. Missed steps are information, not failure.
 - **KA scores are set on Sunday only**, from the teach-back and the week's recall, and the KA CSV remains the single source of truth.
-- **Open feedback item for the Nov 29 check-in:** Claude asks specifically whether the code-reading drill is helping, and whether to keep, change or drop it.
+- **Open feedback item, moved to the Dec 6 check-in:** Claude asks specifically whether the code-reading drill is helping, and whether to keep, change or drop it. (Nov 29: "too early to say, intuition says good"; kept as a pilot.)
 - Claude reads the week's log (the page's database) before the check-in.
 
 ### 7. The month: Nov 16 – Dec 13
@@ -89,6 +89,8 @@ Rules:
 
 **Change, decided 2026-11-21:** time off gives 9 days of **60 min** (Nov 21–29). Sat 21–Sun 22: detector M3–M4. OOP week: the 20-minute theme sequence as usual, then 40 min building a **placeholder checker as a class** (instead of refactoring the detector, which becomes the second OOP exercise later). Weekday targets on the page stay at 20 min, so a 60-minute day simply counts as "target met". Details are in weekend_projects.md.
 
+**Change, decided 2026-11-29 (week 2 check-in):** OOP core not finished; it continues through building, not new theory. Week of Nov 30: weekdays = z-scores theme; Sat Dec 5 = placeholder checker on the full TM (closes the side project); Sun Dec 6 = detector M4 (cosine). One thread at a time. Z-scores later feed M5 ("which pairs are unusually similar?").
+
 Each Sunday is a checkpoint. On Dec 13: a month retro, then decide the next month.
 
 ### 8. Standing rules (unchanged)
@@ -97,6 +99,7 @@ Each Sunday is a checkpoint. On Dec 13: a month retro, then decide the next mont
 - Unfamiliar function: `help()`, the docs, your cheatsheet. Exception: when short on time and you ask, Claude feeds it and updates the cheatsheet.
 - In project work, Claude notes what shares concepts or maths with CAT tools (memoQ homogeneity) and what differs.
 - Code keeps a header with a version log.
+- **Test harness (standard from 2026-11-27):** test edge cases with a harness, not one-off prints. A `cases` list of inputs (one tuple per case), a loop with `enumerate(cases, start=1)`, and one print line per case showing the inputs, the intermediate values and the result. Cases expected to crash go **last**. Predict every case before running. Template in 01_cheatsheet_python.md.
 - You write the paper template; Claude reminds you only when a step looks skipped.
 - Additive changes only: existing content and statuses are preserved.
 
