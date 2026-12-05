@@ -10,6 +10,8 @@
 - [Bayes' theorem — the essence](#-bayes-theorem--the-essence)
 - [Element-wise `*` vs matrix product `@` — the two rules](#-element-wise--vs-matrix-product---the-two-rules)
 - [Bernoulli distribution](#-bernoulli-distribution)
+- [Zero rules](#-zero-rules)
+- [Spread: variance, std and z-scores](#-spread-variance-std-and-z-scores)
 
 ---
 
@@ -317,3 +319,43 @@ Each element = Σ over files of (discount × count) for one language. French = 1
 | Zero rows | 0 ÷ 0 is undefined → NumPy/pandas quietly return **NaN** (Not a Number, not `None`) |
 
 *Added: 2026-11-18 — Forge v2, week 1 (Learn, Use, Test)*
+
+---
+
+## 0️⃣ Zero rules
+
+**In my words** (check with multiply-back: does answer × 0 give the top number?)
+
+| Operation | Result | Plain Python | NumPy |
+|---|---|---|---|
+| 0 ÷ non-zero number | **0** | 0.0 | 0.0 |
+| non-zero number ÷ 0 | **doesn't exist** (no number × 0 gives 5) | `ZeroDivisionError` | `inf` + warning |
+| 0 ÷ 0 | **no single answer** (every number × 0 gives 0) → undefined | `ZeroDivisionError` | `NaN`, silently |
+| x⁰ (x ≠ 0) | **1** | | |
+| 0 to any positive power (e.g. 0²) | **0** | | |
+
+*Added: 2026-12-04 — z-score Test step. These kept catching me: 0 ÷ 0 is NOT 1 and NOT 0.*
+
+---
+
+## 📏 Spread: variance, std and z-scores
+
+| Step | Squared? | What it's for |
+|---|---|---|
+| x − mean | No | how far one value is from the mean |
+| **variance** = average of (x − mean)² | **Yes** | building the ruler; squaring stops the distances cancelling |
+| **std** = √variance | undoes the square | the ruler, back in the original units |
+| **z = (x − mean) / std** | No | distance from the mean, counted in std units |
+
+- Differences from the mean **always sum to 0**: the mean is the balance point. Proof: sum − n × (sum ÷ n) = 0.
+- Negative z = below the mean. z = 0 = exactly at the mean.
+- Chain to calculate std: mean → differences → squares → average (variance) → square root.
+
+| Edge case | Result |
+|---|---|
+| All values the same | std = 0 → z = 0 ÷ 0 → NaN: no spread, so "how unusual?" has no answer |
+| A single value | same: std = 0 → NaN |
+| Value equal to the mean | z = 0 |
+| One huge outlier ([10, 12, 14, 16, 190]) | **masking**: the outlier inflates the std (its own ruler), so its z is only ~2 |
+
+*Added: 2026-12-04 — z-scores week (Learn, Use, Test)*

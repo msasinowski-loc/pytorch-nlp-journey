@@ -1,4 +1,5 @@
-x = [1, 2]
-y = x
-y.append(3)
-print(x)
+import numpy as np
+lengths = np.array([10, 14, 18])
+print(np.var(lengths))
+print(np.std(lengths))
+print((18 - lengths.mean()) / lengths.std())
