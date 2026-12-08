@@ -334,6 +334,8 @@ Each element = Σ over files of (discount × count) for one language. French = 1
 | x⁰ (x ≠ 0) | **1** | | |
 | 0 to any positive power (e.g. 0²) | **0** | | |
 
+**Mnemonic: None vs. All.** 7 ÷ 0 → **none** of the numbers works (nothing × 0 gives 7) → doesn't exist → NumPy `inf`. 0 ÷ 0 → **all** of them work (everything × 0 gives 0) → no single answer → NumPy `NaN`. 0 ÷ 7 → exactly **one** works → 0.
+
 *Added: 2026-12-04 — z-score Test step. These kept catching me: 0 ÷ 0 is NOT 1 and NOT 0.*
 
 ---

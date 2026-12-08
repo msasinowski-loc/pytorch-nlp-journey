@@ -1,5 +1,5 @@
 """
-Similarity Finder \ near_duplicate_detector
+Similarity Finder / near_duplicate_detector
 ==========================
 pytorch-nlp-journey · weekend build · msasinowski-loc
 
@@ -41,29 +41,45 @@ Shared:
 Differs:
   - memoQ processes segments in document order (results depend on order);
     this tool scores every pair at once, so order does not matter
-  - memoQ's scoring is proprietary; this tool uses transparent cosine
-    similarity on word counts
+  - memoQ's scoring is proprietary and edit-based; this tool uses transparent
+    cosine similarity on word counts
   - Bag-of-words ignores word order: "Call your doctor" vs "Your doctor call"
     scores 1.0 here; a CAT tool would penalise the reordering
+  - So a cosine of 0.77 is NOT a "77% memoQ match": report it as
+    "cosine 0.77, band 75-84" (a CAT-style band on our own measure)
+  - Cosine 1.0 = identical AFTER tokenising, not identical for the linguist:
+    the tokenizer is blind to tags, case and punctuation (see M5 decisions)
 
 KEY MATH
 --------
 cos(a, b) = (a . b) / (||a|| * ||b||)
   - 1.0 = same direction (same word profile), 0.0 = no shared words
   - Word counts are non-negative, so scores here fall in [0, 1]
+  - Vectors are sparse (mostly zeros): the dot product only counts words
+    present in BOTH segments (sum of the products of their counts); each norm
+    counts all of that segment's own words
 S = A @ A.T gives every pairwise dot product at once:
   - S[i, j] = dot(segment_i, segment_j)
   - S[i, i] = ||segment_i||^2 (squared length on the diagonal)
+  - S is symmetric: S[i, j] = S[j, i] (same products, different order)
+  - The transpose turns segment-rows into segment-columns, so one matmul
+    computes all N x N dot products at once (vectorised: no double loop)
 Normalisation divides S by the outer product of the row norms,
 via broadcasting: (N, 1) against (1, N)
+  - norms = sqrt(diag(S)); here col * row and col @ row give the same
+    (500, 500) matrix: the outer product, where both rules meet
+  - Hand check: A = [[1,1,1],[0,2,1]] -> S = [[3,3],[3,5]],
+    cos = 3 / (sqrt(3) * sqrt(5)) = ~0.77
+    (confirmed on real data in M5: pair 8/144 = 0.7746, 3 shared tokens,
+    sizes 3 and 5)
 
-DESIGN DECISIONS
-----------------
 DESIGN DECISIONS
 ----------------
 - Cleaned dataset over raw: tag codes would otherwise become "words"
 - 500-segment prototype: the full N x N matrix for 8,552 segments is ~73M
   cells  [TODO: record the memory cost you calculated]
+  (M5 on 500 segments = N(N-1)/2 = 124,750 pairs; full deduped TM (6,267)
+  = ~19.6M pairs)
 - source_len is stale: the 42 empty sources still show source_len = 3, so it was
   computed before the regex cleanup  [TODO: recompute on cleaned text, or don't use]
 
@@ -75,23 +91,55 @@ Decided 2026-11-14 (M2):
   otherwise. Side effect: stripping punctuation also removes { and }.
 - {} placeholders: [TABLED] want to see specific examples to assess the risk.
   Build the core code first, then isolate these cases.
+  (2026-12-05, from the placeholder checker: in CleanedUp, {} mostly stands
+  for former memoQ formatting tags; stripping them is the right call here.)
 - Placeholder-only segments (e.g. ‹#›): filter out of scoring. After stripping
   they become empty -> zero vector -> norm 0 -> NaN in the cosine (M1 lesson).
-  [TODO: count and report them, as CAT lists them with 0 billable
+  [TODO: count and report them, as CAT lists them with 0 billable words]
 - dedupe on raw text, before sampling, to get a clean source data
 - [TODO] for n-grams/compounds as a future enhancement.
 
 Decided 2026-11-21 (M3):
 - M2 established the token pool. Re-doing it in M3 would offer clarity of logical connection,
 but means re-doing the operation, computation and cost. Decided to re-use M2's pool.
-- [TODO] in 
+  (Token lists are kept from the M2 loop in list_of_tokenized_sentences.)
+- [TODO] an empty token list would still be appended and become an all-zero
+  row in A -> norm 0 -> NaN in M4. Count is 0 today; guard it before scaling.
 
+Known limitation (found 2026-11-25):
+- A.max() = 27 = "the" x27 in ONE TM unit that holds a whole paragraph
+  (~10 sentences). Not a code bug: A.sum() = 7,175 matched an independent
+  token count. The TM mixes sentence- and paragraph-level units; long units
+  get big norms and function words dominate their vectors.
+  Decision: finish M1-M6 as is. Future: stop words / TF-IDF; flag or split
+  over-long units.
+
+Decided 2026-12-07/08 (M5):
+- Pairs: np.triu(cosine_similarity, k=1) keeps the upper triangle only,
+  so no self-pairs (the diagonal, always 1) and no mirror pairs (S is symmetric).
+- Threshold: >= 0.75, the start of the lowest CAT band (75-84).
+- Positions: np.where(upper >= 0.75) returns (rows, cols); A, S and the
+  cosine matrix share the order of list_from_sampled_dataset, so a position
+  is also the index of the sentence.
+- Each pair is stored as (i, j, score, text_i, text_j): positions for
+  traceability, the score for banding, both texts for a human reviewer.
+- [TODO M6] split the 1.0 band: raw strings equal = true 100; raw differs
+  ("current" vs "{} Current {}") = 1.0 only after tokenising, i.e. a
+  formatting/tag difference (CAT-style 99). Raw-text dedupe kept these
+  pairs, as designed.
+- [TODO M6] floats are not exact (pair 18/405 = 0.9999999999999998, a double
+  space vs a single one): decide the 100 band with round(score, 4) or
+  np.isclose, never ==.
+- Pair 35/74 = 0.816 differs only by "the": expected to rise with IDF
+  (Week 4: TF-IDF on A, then rerun).
 
 KA ITEMS EXERCISED
 ------------------
 FundMath-LinAlg-004 (cosine similarity), LinAlg-003 (matmul, A @ A.T),
 LinAlg-005 (dot product), LinAlg-007 (L2 norm), Ph1-Python-005 (broadcasting),
-Ph1-Python-006 (indexing), Ph1-Python-008 (DataFrame)
+Ph1-Python-006 (indexing), Ph1-Python-008 (DataFrame),
+Ph1-Python-002 (dicts; enumerate; .items()), np.argmax / axis,
+np.triu, np.where, zip, tuples
 
 VERSION LOG
 -----------
@@ -107,12 +155,22 @@ v0.4  2026-11-15  M2 closed: deduped the raw entries, found 2,243 reps. establis
                   with 1,863 entries on the fixed 500-segments sample, 0 empty segments in it
 v0.5  2026-11-21  M3 started: the A array created with zeros, set for vectorizing sentences. (N,V) shape
                   where N is the number of rows, V is one column per token
-                  
+v0.6  2026-11-26  M3 closed: A filled with counts via enumerate + vocab lookup;
+                  verified A.sum() = 7,175 = independent token count (500 rows,
+                  1,863 types, ~14 tokens per segment). A.max() = 27 traced to a
+                  paragraph unit; reverse vocab dict (column -> word) confirmed "the".
+v0.7  2026-12-06  M4 closed: S = A @ A.T (500, 500); norms = sqrt(diag(S));
+                  denominator = norms column * norms row; cosine_similarity
+                  = S / denominator. Checked: diagonal = 1, symmetric.
+v0.8  2026-12-08  M5 closed: np.triu(k=1) + np.where(>= 0.75) -> 30 pairs out
+                  of 124,750 (~0.02%). Stored as (i, j, score, text_i, text_j)
+                  in results_for_report. First five analysed: tag/case
+                  differences at 1.0, a float 0.9999999999999998, a 3/sqrt(15)
+                  hand-check match, a "the"-only difference at 0.816.
 
-                  
-
-next planned (last update: 11/15): 
-M3 starts
+next planned (last update: 12/08):
+M6: DataFrame from results_for_report, sorted by score, CAT bands (with the
+1.0 split and float-safe 100 band), counts per band, CSV export.
 """
 
 import numpy as np
@@ -161,7 +219,7 @@ empty_segments = dataset[is_empty_source_combined]
 # removing the empty segments from the dataset
 dataset_no_empty_segments = dataset[~is_empty_source_combined]
 
-print(dataset_no_empty_segments.shape)
+print(f'The shape of the dataset after cleaning empty segments is: {dataset_no_empty_segments.shape}')
 
 # deduping - removing duplicates from the dataset with no empty segments:
 # WHY? to remove what CAT would count as repetitions, multiple instaces of identical segments would
@@ -267,3 +325,67 @@ row_id_for_the_highest_token_count = np.argmax(row_with_the_highest_token_count)
 
 #print(list_from_sampled_dataset[row_id_for_the_highest_token_count])
 print(reverse_vocab_pool_dictionary[np.argmax(A[row_id_for_the_highest_token_count])])
+
+# M4 cosine similarity starts here
+# establishing S - the dot product matrix of A
+
+S = A @ A.T
+
+print(f'The shape of S is {S.shape}')
+
+# establishing the norms - using the diagonal 
+norms = np.sqrt(np.diag(S))
+print(f'The shape of norms array is {norms.shape}')
+print(f'The first three norms are {norms[:3]}')
+
+norms_as_column = norms.reshape(len(norms), 1)
+norms_as_row = norms.reshape(1, len(norms)) 
+
+denominator_for_cosine_similarity = norms_as_column * norms_as_row
+
+cosine_similarity = S / denominator_for_cosine_similarity
+
+print(cosine_similarity.shape)
+print(cosine_similarity[:3, :3])
+
+
+# ======================================================================
+# M5  PAIR EXTRACTION
+# Keep each real pair once, filter by the lowest CAT band, collect for M6.
+# ======================================================================
+
+# np.triu = TRIangle Upper. k=1 starts one step ABOVE the diagonal, so it
+# zeroes the diagonal (self-pairs, always 1.0) and everything below it
+# (mirror pairs: S is symmetric, so S[j, i] repeats S[i, j]).
+upper = np.triu(cosine_similarity, k=1)
+
+# np.where(condition) on a 2D array returns two arrays: the row positions
+# and the column positions of every cell where the condition is True.
+# 0.75 = start of the lowest CAT-style band (75-84). Use >= so 0.75 counts.
+rows, cols = np.where(upper >= 0.75)
+print(len(rows))   # 30 pairs out of N(N-1)/2 = 124,750 (~0.02%)
+
+# INSPECTION ONLY: read the first five pairs as a reviewer would.
+# k = the pair number; rows[k] and cols[k] = the two segment positions.
+# Positions in the cosine matrix = indices in list_from_sampled_dataset,
+# because A was built from that list in order.
+for k in range(5):
+    print(rows[k], cols[k])                       # the pair's two segment positions
+    print(upper[rows[k], cols[k]])                # their cosine score
+    print(list_from_sampled_dataset[rows[k]])     # text of segment i
+    print(list_from_sampled_dataset[cols[k]])     # text of segment j
+    print('\n')
+
+# COLLECT ALL PAIRS for the M6 report.
+# zip walks rows and cols side by side; i and j ARE the segment positions
+# (zip hands over the values, not a counter), so no rows[...] lookup needed.
+# One tuple per pair, in reviewer order: positions (traceability),
+# score (banding), both texts (human review).
+# Note: values from NumPy arrays print as np.int64 / np.float64; they
+# behave like normal ints and floats.
+results_for_report = []
+for i, j in zip(rows, cols):
+    results_for_report.append((i, j, upper[i, j], list_from_sampled_dataset[i], list_from_sampled_dataset[j]))
+
+print(len(results_for_report))   # expected 30: one tuple per pair
+print(results_for_report[0])     # first pair: 8/144, 0.7746, "Hands-On Preparation"

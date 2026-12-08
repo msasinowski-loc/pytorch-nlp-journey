@@ -75,7 +75,9 @@ The page fills in the facts automatically from the week's log: **days shown up /
 Rules:
 - The review covers **what was done**, never what was planned. Missed steps are information, not failure.
 - **KA scores are set on Sunday only**, from the teach-back and the week's recall, and the KA CSV remains the single source of truth.
-- **Open feedback item, moved to the Dec 6 check-in:** Claude asks specifically whether the code-reading drill is helping, and whether to keep, change or drop it. (Nov 29: "too early to say, intuition says good"; kept as a pilot.)
+- **Open feedback item: ask after the next 4-week block ends** (the cycle after Dec 13). Claude asks specifically whether the code-reading drill is helping: keep, change or drop. (Nov 29: "too early to say"; Dec 6: "I kind of like it", kept.)
+- **For the Dec 13 month retro:** Mateusz misses pen-and-paper maths (code drills have taken over). Raise it when planning the next cycle.
+- **Recurring slips to drill in recall:** "z = distance from the **mean**, in std units" (not "from the spread"); "variance = **average** of squared differences" (not the sum); zero rules.
 - Claude reads the week's log (the page's database) before the check-in.
 
 ### 7. The month: Nov 16 – Dec 13
@@ -91,6 +93,8 @@ Rules:
 
 **Change, decided 2026-11-29 (week 2 check-in):** OOP core not finished; it continues through building, not new theory. Week of Nov 30: weekdays = z-scores theme; Sat Dec 5 = placeholder checker on the full TM (closes the side project); Sun Dec 6 = detector M4 (cosine). One thread at a time. Z-scores later feed M5 ("which pairs are unusually similar?").
 
+**Change, decided 2026-12-07 (60 min every day, Dec 7–13, last week of the cycle):** each day is 5 min recall (code drill + zero rules), then 20 min of the TF-IDF theme step (**pen and paper first**), then 30 min build, then 5 min log. Detector: Mon–Tue M5 (upper triangle, threshold, bands); Wed–Thu M6 (report CSV + counts per band, closes M1–M6); Fri–Sat apply TF-IDF to A and rerun (tackles the "the" ×27 limitation); Sun Dec 13 teach-back + month retro + plan the next cycle.
+
 Each Sunday is a checkpoint. On Dec 13: a month retro, then decide the next month.
 
 ### 8. Standing rules (unchanged)
@@ -99,6 +103,11 @@ Each Sunday is a checkpoint. On Dec 13: a month retro, then decide the next mont
 - Unfamiliar function: `help()`, the docs, your cheatsheet. Exception: when short on time and you ask, Claude feeds it and updates the cheatsheet.
 - In project work, Claude notes what shares concepts or maths with CAT tools (memoQ homogeneity) and what differs.
 - Code keeps a header with a version log.
+- **Label every question by what it needs (standard from 2026-12-05).** Assume every session starts with nothing open. Each question is tagged:
+  - **[Reason]**: answerable by logic from what's in front of you right now. Test the thinking first.
+  - **[Recall]**: from memory of earlier sessions, no files.
+  - **[Look up]**: open a named file and section, e.g. "detector header, DATA section". Claude names exactly where to look.
+  Reasoning first, then memory, then looking things up. Claude doesn't expect you to know details from other files unless the question is tagged [Recall].
 - **Test harness (standard from 2026-11-27):** test edge cases with a harness, not one-off prints. A `cases` list of inputs (one tuple per case), a loop with `enumerate(cases, start=1)`, and one print line per case showing the inputs, the intermediate values and the result. Cases expected to crash go **last**. Predict every case before running. Template in 01_cheatsheet_python.md.
 - You write the paper template; Claude reminds you only when a step looks skipped.
 - Additive changes only: existing content and statuses are preserved.

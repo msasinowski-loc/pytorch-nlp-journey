@@ -1,5 +1,3 @@
 import numpy as np
-lengths = np.array([10, 14, 18])
-print(np.var(lengths))
-print(np.std(lengths))
-print((18 - lengths.mean()) / lengths.std())
+print(np.log10([1, 10, 1000]))
+print(np.log10(6267 / np.array([1, 2, 6267])))

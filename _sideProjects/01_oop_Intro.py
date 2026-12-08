@@ -20,8 +20,10 @@ Differs:
 
 DATA
 ----
-Input:   parsed_tmx_raw_CleanedUp.csv (source and target columns)
-Corpus:  LIUNA project, EN -> ES-US
+Input:    parsed_tmx_raw_CleanedUp.csv
+Columns:  source, target, target_lang, source_len, target_len
+Shape:    (8552, 5)
+Corpus:   LIUNA project, EN -> ES-US
 
 DESIGN DECISIONS
 ----------------
@@ -33,29 +35,58 @@ DESIGN DECISIONS
 - "Blunt" comparison: the two lists must match exactly, so order AND
   count both matter. Legitimate reordering in Spanish ({1} envió {0})
   will be flagged; flagged means "for a human", not "wrong".
-- placeholders_match() returns True/False per row: a Bernoulli check,
-  so its mean over the TM = the TM's placeholder error rate.
-- [STRETCH] user-friendly export of mismatching rows, showing what differs.
+- Missing targets are reported separately (option B), not counted as
+  mismatches: has_target() runs first. isinstance() sits left of `and`,
+  so .strip() never runs on a NaN (float).
+- Three outcomes per row (no target / match / mismatch) = categorical;
+  match vs mismatch among rows with a target = Bernoulli.
+- placeholders_match() returns True/False per row; its error rate is
+  mismatches / rows with a target (the no-target rows are excluded).
+- Mismatches are collected as (row, source, target, source placeholders,
+  target placeholders): context for the reviewer, the lists for long
+  segments, the row number to find it in the TM.
+- [TODO] has_content(): guard the SOURCE too. In LIUNA, NaN sources are
+  always paired with NaN targets, so nothing crashes; a NaN source with a
+  real target would crash extract_placeholders().
+- [TODO] store placeholders once instead of calling extract_placeholders
+  again for mismatches (fine for 7 rows). B: set self.* inside
+  placeholders_match() -> order trap (attributes only exist after it runs).
+  C: set them in __init__ -> needs a NaN guard first.
+- [TODO] readable printout / export of mismatches (one field per line).
 - [IDEA] real-world triage: exact matches pass automatically; only count
   or order differences go to a human reviewer.
 
+FINDINGS
+--------
+2026-12-05 full TM: 8,552 = 42 no target + 8,503 match + 7 mismatch.
+  - The 42 = M1's 42 empty rows (cross-check by a different route).
+  - Placeholder error rate p = 7 / 8,510 = ~0.08% (~1 row in 1,200).
+  - In CleanedUp, {} mostly stands for former memoQ FORMATTING TAGS, not
+    true placeholders: mismatches = formatting added, dropped or merged.
+    Rows: 1741, 1742, 2483, 3425, 3567, 3588, 4265.
+    [TODO] classify the 7 (added / dropped / merged / restructured).
+
 KA ITEMS EXERCISED
 ------------------
-OOP (class, __init__, self, methods), regex (re.findall), Bernoulli (Prob-004)
+OOP (class, __init__, self, methods), regex (re.findall), Bernoulli (Prob-004),
+zip + enumerate, tuples
 
 VERSION LOG
 -----------
 v0.1  2026-11-26  Segment class: __init__(source, target),
                   extract_placeholders(text), placeholders_match().
                   Tested on one row: ['{}', '{}'] vs ['{}'] -> mismatch found.
-v0.2  2026-11-27  updated the regex from \d to \w to account for {labels}
-                  testing harness added
-                  added has_target method
+v0.2  2026-11-27  Regex \\d -> \\w to catch {labels} (fixed a false negative:
+                  {name} -> {nombre}); has_target(); test harness added.
+v0.3  2026-12-05  Run on the full TM: zip + enumerate loop, three counters
+                  (no target / match / mismatch), mismatches collected as
+                  tuples. Results and tag finding above.
 
-next planned: run on the full TM.
+next planned: classify the 7 mismatches; has_content() guard.
 """
 
-
+import re
+import pandas as pd
 
 # FILE PATH ESTABLISHING
 # clunky at the moment, to be fixed at a later stage
@@ -68,10 +99,7 @@ file_path = r'C:\@my stuff\@study\Programming\pytorch-nlp-journey\tmxes_processe
 
 dataset = pd.read_csv(file_path)
 
-
-
-import re
-import pandas as pd
+print(dataset.shape)
 
 class Segment:
     def __init__(self, source, target):
@@ -100,6 +128,9 @@ print(seg.extract_placeholders('{} Task 2 {} :'))
 print(seg.extract_placeholders('{} Tarea 2 :'))
 '''
 
+
+# test harness: 
+
 test_cases = [
     ("Click Next", "Haga clic en Siguiente"),
     ("{0} sent {1}", "{1} envió {0}"),
@@ -107,9 +138,38 @@ test_cases = [
     ("{name} shared a file", "{nombre} compartió un archivo"),
     ("Save", float('nan')),
 ]
-
+'''
 for number, (source, target) in enumerate(test_cases, start=1):
     seg = Segment(source, target)
     print (f'Testing case {number}, verifying if the target contains content: {seg.has_target()}')
     if seg.has_target():
        print(number, seg.extract_placeholders(seg.source), seg.extract_placeholders(seg.target), seg.placeholders_match())
+'''
+
+
+# counting the results
+
+empty_targets = 0
+placeholders_matched = 0
+placeholders_not_matched = 0
+placeholders_not_matched_content = []
+
+for number, (source, target) in enumerate(zip(dataset['source'], dataset['target'])):
+    seg = Segment(source, target)
+    if not seg.has_target():
+      empty_targets += 1
+    elif seg.placeholders_match():
+      placeholders_matched += 1
+    else:
+      placeholders_not_matched += 1
+      placeholders_not_matched_content.append((number, seg.source, seg.target, seg.extract_placeholders(source), seg.extract_placeholders(target)))
+
+print(f'The total of three checks is {empty_targets + placeholders_matched + placeholders_not_matched}\
+      specifically coming from {empty_targets} empty targets, {placeholders_matched} placeholder matched, and\
+      {placeholders_not_matched} placeholders not matched.')
+
+for result in placeholders_not_matched_content:
+   print(result)
+
+
+

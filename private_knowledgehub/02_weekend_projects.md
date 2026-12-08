@@ -48,6 +48,9 @@ Decided 2026-11-21, for 9 days of 60 minutes (Nov 21–29):
 **CAT link:** the tag/placeholder mismatch check in memoQ QA and Xbench.
 **Data:** `parsed_tmx_raw_CleanedUp.csv` (source and target columns). Also unblocks the tabled `{}` decision in the detector.
 **File:** `_sideProjects/01_oop_Intro.py`. **Status (2026-11-26):** v0.1, `Segment` class with `__init__`, `extract_placeholders(text)` and `placeholders_match()`; first mismatch found on a test row.
+**Status (2026-12-05): v0.3, run on the full TM.** 8,552 rows = 42 no target + 8,503 match + 7 mismatch. The 42 are M1's empty rows, found by a different route. Placeholder error rate p = 7 ÷ 8,510 ≈ 0.08% (about 1 row in 1,200). The 7 mismatches are collected with row number, texts and both placeholder lists.
+- Finding to classify next: in the CleanedUp CSV, `{}` mostly stands for former memoQ **formatting tags**, not true placeholders, so a "mismatch" here usually means formatting added, dropped or merged (e.g. rows 1741/1742 extra tags around the dash; 4265 "Figure 4" tags dropped; 3425 "Current and Voltage" merged).
+- TODOs: `has_content()` guard for NaN sources; store placeholders once (B in the method, or C in `__init__` with a guard), avoiding the order trap; readable printout or export of mismatches.
 
 ---
 
@@ -65,9 +68,9 @@ Decided 2026-11-21, for 9 days of 60 minutes (Nov 21–29):
 |---|---|---|
 | M1 | Load, clean, sample 500 | ✅ closed 2026-11-08 (v0.2) |
 | M2 | Vocabulary (word → column index) | ✅ closed 2026-11-15 (v0.4) |
-| M3 | Count matrix A, shape (N, V) | ⬜ |
-| M4 | Similarity matrix `A @ A.T`, normalised to cosine | ⬜ |
-| M5 | Pair extraction: upper triangle, threshold | ⬜ |
+| M3 | Count matrix A, shape (N, V) | ✅ closed 2026-11-26 (v0.5): A (500, 1,863), verified with A.sum() = 7,175 |
+| M4 | Similarity matrix `A @ A.T`, normalised to cosine | ✅ closed 2026-12-06: cosine (500, 500), diagonal = 1, symmetric |
+| M5 | Pair extraction: upper triangle, threshold | ✅ closed 2026-12-08: 30 pairs ≥ 0.75 collected as (i, j, score, text_i, text_j) |
 | M6 | Report: sorted CSV and counts per match band | ⬜ |
 
 **Progress check (2026-10-25)**
@@ -116,6 +119,35 @@ Decided 2026-11-21, for 9 days of 60 minutes (Nov 21–29):
 - Vocabulary dict on the 500-row sample: **V = 1,863** (predicted about 1,750). **0** empty token lists.
 - Mask renamed to `is_duplicate_source`.
 - Week 1 (Bernoulli) found the share of repetitions: `is_duplicate_source.mean()` ≈ 0.26.
+
+**Progress check (2026-12-06): M4 started**
+- By hand first: on a 2-segment, 3-word A, `A @ A.T` = [[3, 3], [3, 5]]; cos = 3 ÷ (√3 × √5) ≈ 0.77.
+- Why the transpose: matrix multiplication pairs rows on the left with columns on the right, so `A @ A.T` gives every segment-pair dot product at once (vectorised; no double loop).
+- S is symmetric; its diagonal holds each segment's squared length, so norms = √diag(S). S[i,i] ≥ the token count, equal when every word appears once.
+- Code: `S = A @ A.T` → (500, 500); `norms` → (500,); first three √2, 5, √7.
+- Cosine ≠ memoQ fuzzy %: bag-of-words ignores order; memoQ's score is edit-based and proprietary. Report as "cosine 0.77, band 75–84", not "77% match".
+- Denominator: `norms` reshaped to (500, 1) and (1, 500), multiplied (outer product: `*` with broadcasting and `@` give the same here); `cosine_similarity = S / denominator`.
+- Checked: shape (500, 500), diagonal = 1, symmetric. First cells: segments 1 and 2 = 0.227 (no band); segment 0 shares no words with 1 or 2 (0.0). **M4 closed.**
+- Next (M5): upper triangle only (no self-pairs, no mirror pairs: N(N − 1)/2 ≈ 125,000 pairs), threshold, bands.
+
+**Progress check (2026-12-07): M5 started**
+- `np.triu(cosine_similarity, k=1)` keeps only real pairs (no diagonal, no mirrors); `np.where(upper >= 0.75)` gives row and column positions.
+- **30 pairs ≥ 0.75** out of 124,750 (~0.02%).
+- First five, to analyse tomorrow:
+  - 14/221 and 25/385 = 1.0: differ only in `{}` tags, case or punctuation, so they survived raw-text dedupe but are identical after tokenising.
+  - 18/405 = 0.9999999999999998: floating-point rounding, so `== 1.0` would miss it (use rounding or `np.isclose` for the 100 band).
+  - 8/144 = 0.7746: 3 of 5 tokens shared, the same number as the hand calculation 3 ÷ √15.
+  - 35/74 = 0.816: "Installing Posts" vs "Installing the posts"; with IDF, "the" would weigh ~0 and the score would rise.
+
+**Progress check (2026-12-08): M5 closed**
+- `for i, j in zip(rows, cols)`: i and j ARE the segment positions (zip hands over the values, not a counter); the score is `upper[i, j]`; one 5-value tuple per pair → `results_for_report`, length 30.
+- Analysis of the first five:
+  - 14/221 and 25/385 = 1.0: raw strings differ ("current" vs "{} Current {}"), so raw dedupe kept them, as designed. After tokenising they're identical.
+  - **[TODO M6] split the 1.0 band:** raw strings equal = true 100; raw differs = "1.0 after tokenising", a formatting/tag difference (CAT-style 99). Cosine 1.0 ≠ identical for the linguist.
+  - 18/405 = 0.9999999999999998: double space vs single; floats aren't exact. **[TODO M6]** 100 band via `round(score, 4)` or `np.isclose`, never `==`.
+  - 8/144 = 0.7746 = 3 ÷ √15, exactly the Sunday hand calculation (3 shared tokens, sizes 3 and 5).
+  - 35/74 = 0.816: differs only by "the"; with IDF the score would go up.
+- Sparse vectors: the dot product only counts words present in both; each norm counts all of its own words.
 
 **Learned along the way**
 - The `.str` accessor bridges a Series to string methods.
