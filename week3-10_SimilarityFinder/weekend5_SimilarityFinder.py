@@ -16,6 +16,7 @@ Reference:  parsed_tmx_raw.csv            (untouched; kept for data preservation
 Columns:    source, target, target_lang, source_len, target_len
 Corpus:     LIUNA project, EN -> ES-US, 8,552 segments
 Prototype:  500-segment random sample (fixed random_state) before scaling up
+Output:     QA_report_for_verification.csv (project folder)
 
 PIPELINE (milestones)
 ---------------------
@@ -37,7 +38,8 @@ CAT TOOL COMPARISON (memoQ homogeneity / internal fuzzy matching)
 Shared:
   - Compares segments within the same document, not against an external TM
   - Produces a similarity score per pair, grouped into match bands
-  - Separates exact repetitions from fuzzy matches  [TODO: confirm in M6]
+  - Separates exact repetitions from fuzzy matches  [confirmed in M6: raw-text
+    dedupe handles repetitions; the 100 band holds formatting-only differences]
 Differs:
   - memoQ processes segments in document order (results depend on order);
     this tool scores every pair at once, so order does not matter
@@ -123,15 +125,87 @@ Decided 2026-12-07/08 (M5):
   is also the index of the sentence.
 - Each pair is stored as (i, j, score, text_i, text_j): positions for
   traceability, the score for banding, both texts for a human reviewer.
-- [TODO M6] split the 1.0 band: raw strings equal = true 100; raw differs
-  ("current" vs "{} Current {}") = 1.0 only after tokenising, i.e. a
-  formatting/tag difference (CAT-style 99). Raw-text dedupe kept these
-  pairs, as designed.
-- [TODO M6] floats are not exact (pair 18/405 = 0.9999999999999998, a double
-  space vs a single one): decide the 100 band with round(score, 4) or
-  np.isclose, never ==.
 - Pair 35/74 = 0.816 differs only by "the": expected to rise with IDF
   (Week 4: TF-IDF on A, then rerun).
+
+Decided 2026-12-09/10 (M6):
+- Report = DataFrame from results_for_report, snake_case columns, sorted by
+  score (descending).
+- Positions are honest: seg_i_position / seg_j_position are positions in the
+  500-row SAMPLE, not TM rows.  [TODO: map back with sampled_dataset.index[i];
+  .sample() keeps the original labels]
+- score_bands(score): one-score function applied with .apply (one job per
+  function); highest band first, because with >= checks a lower test would
+  also catch every higher score.
+- 100 band is float-safe: round(score, 4) == 1.0 (pair 18/405 =
+  0.9999999999999998). Never == on float arithmetic.
+- 100 band is labelled "100 (formatting differences)": raw-text dedupe means
+  no raw-identical pairs remain, so every 1.0 differs only in case,
+  punctuation or tags (a CAT-style 99, not a true 100).
+- Fallback 'below threshold' doubles as a sanity check (count 0, as M5 kept
+  only >= 0.75).
+- CSV exported with index=False to an absolute path (a relative name lands
+  in the terminal's working directory, here VS Code's install folder).
+
+RESULTS (500-segment sample, 2026-12-10)
+----------------------------------------
+30 pairs >= 0.75 out of 124,750 (~0.02%):
+  75-84: 13 · 100 (formatting differences): 9 · 85-94: 6 · 95-99: 2
+
+LESSONS FOR LOCALIZATION (interview talking points)
+---------------------------------------------------
+Why build this myself: to see exactly what a similarity score can and
+cannot see, so I can judge CAT/MT/QA tooling, explain its limits to
+stakeholders, and design where a human must stay in the loop.
+
+1. A high score is not "safe to reuse".
+   - 117/313 = 0.88: "the current is added up and the voltage remains the
+     same" vs "the voltage is added up and the current remains the same".
+     Meaning reversed, band 85-94. Bag-of-words ignores word order.
+   - 357/386 = 0.75: "Class IV" vs "Class II Work Activities". One token,
+     a different safety class.
+   - 85/200 = 0.95: "four tasks" vs "three tasks". Numbers carry meaning.
+   -> Similarity finds candidates; a linguist decides. In healthcare or
+      safety content, small token differences can be the critical ones.
+2. Cosine is not a CAT fuzzy match.
+   memoQ's score is edit-based and proprietary; cosine compares word
+   profiles. Report as "cosine 0.77, band 75-84", never "77% match".
+3. Formatting-only differences are not true 100% matches.
+   9 pairs scored 1.0 after tokenising but differ in case, punctuation or
+   tags ("current" vs "{} Current {}"). For the linguist that is a different
+   task: a CAT-style 99 with a tag/formatting penalty. The tokenizer is
+   blind to what the translator must handle.
+4. Normalisation choices are linguistic decisions.
+   Deduping on raw text (case and punctuation can carry meaning) kept those
+   9 pairs visible instead of silently merging them. 2,243 of 8,510 rows
+   (~26%) were exact repetitions: a leverage and cost signal in itself.
+5. Function words distort similarity.
+   "the" x27 dominated one unit's vector; "Installing Posts" vs "Installing
+   the posts" = 0.816 only because of "the". Weighting (stop words, TF-IDF)
+   is not optional for meaningful scores.
+6. TM hygiene shapes every metric.
+   Paragraph-level units sit next to sentence-level ones; former formatting
+   tags survive as {}; 42 rows were empty. Segmentation and cleanup decide
+   what any downstream tool (fuzzy matching, MT, QA) can do.
+7. Silent failures are the dangerous ones.
+   Empty segments -> zero vectors -> 0 / 0 -> NaN, which then spreads
+   without an error. read_csv turns empty fields into NaN. Every pipeline
+   needs explicit validation steps, counted and reported.
+8. Floating point needs tolerance.
+   A perfect match came out as 0.9999999999999998. Band boundaries must use
+   rounding or tolerances, or real matches drop a band.
+9. Short segments swing hardest.
+   "Hands-On Preparation" vs "Hands-On Preparation Driving Piles" = 0.77:
+   with few words, one change moves the score a lot. UI strings and
+   headings behave differently from prose.
+10. Scale changes the method.
+    Pairs grow as N(N-1)/2: 500 segments = 124,750 pairs; the deduped TM
+    (6,267) = ~19.6M. Vectorised maths (A @ A.T) instead of loops, and a
+    sampled prototype first.
+11. Verify by an independent route.
+    A.sum() = 7,175 matched a separate token count; the 42 empty rows were
+    found again by the placeholder checker. Two routes to one number beat
+    trusting one.
 
 KA ITEMS EXERCISED
 ------------------
@@ -139,7 +213,7 @@ FundMath-LinAlg-004 (cosine similarity), LinAlg-003 (matmul, A @ A.T),
 LinAlg-005 (dot product), LinAlg-007 (L2 norm), Ph1-Python-005 (broadcasting),
 Ph1-Python-006 (indexing), Ph1-Python-008 (DataFrame),
 Ph1-Python-002 (dicts; enumerate; .items()), np.argmax / axis,
-np.triu, np.where, zip, tuples
+np.triu, np.where, zip, tuples, pandas .apply / .value_counts / .to_csv
 
 VERSION LOG
 -----------
@@ -167,11 +241,16 @@ v0.8  2026-12-08  M5 closed: np.triu(k=1) + np.where(>= 0.75) -> 30 pairs out
                   in results_for_report. First five analysed: tag/case
                   differences at 1.0, a float 0.9999999999999998, a 3/sqrt(15)
                   hand-check match, a "the"-only difference at 0.816.
+v0.9  2026-12-10  M6 closed, M1-M6 complete: report DataFrame, score_bands()
+                  via .apply, band counts (13 / 9 / 6 / 2 = 30), CSV export.
+                  Lessons for localization collected (section above).
 
-next planned (last update: 12/08):
-M6: DataFrame from results_for_report, sorted by score, CAT bands (with the
-1.0 split and float-safe 100 band), counts per band, CSV export.
+next planned (last update: 12/10):
+Apply TF-IDF to A (df -> idf = log(N/df) -> A * idf), rerun M4-M6, and
+compare band counts before/after. Then the TODOs: TM row mapping, pathlib,
+empty-row guard, scaling beyond the 500-segment sample.
 """
+
 
 import numpy as np
 import pandas as pd
@@ -345,8 +424,8 @@ denominator_for_cosine_similarity = norms_as_column * norms_as_row
 
 cosine_similarity = S / denominator_for_cosine_similarity
 
-print(cosine_similarity.shape)
-print(cosine_similarity[:3, :3])
+#print(cosine_similarity.shape)
+#print(cosine_similarity[:3, :3])
 
 
 # ======================================================================
@@ -369,13 +448,15 @@ print(len(rows))   # 30 pairs out of N(N-1)/2 = 124,750 (~0.02%)
 # k = the pair number; rows[k] and cols[k] = the two segment positions.
 # Positions in the cosine matrix = indices in list_from_sampled_dataset,
 # because A was built from that list in order.
+
+'''
 for k in range(5):
     print(rows[k], cols[k])                       # the pair's two segment positions
     print(upper[rows[k], cols[k]])                # their cosine score
     print(list_from_sampled_dataset[rows[k]])     # text of segment i
     print(list_from_sampled_dataset[cols[k]])     # text of segment j
     print('\n')
-
+'''
 # COLLECT ALL PAIRS for the M6 report.
 # zip walks rows and cols side by side; i and j ARE the segment positions
 # (zip hands over the values, not a counter), so no rows[...] lookup needed.
@@ -387,5 +468,38 @@ results_for_report = []
 for i, j in zip(rows, cols):
     results_for_report.append((i, j, upper[i, j], list_from_sampled_dataset[i], list_from_sampled_dataset[j]))
 
-print(len(results_for_report))   # expected 30: one tuple per pair
-print(results_for_report[0])     # first pair: 8/144, 0.7746, "Hands-On Preparation"
+#print(len(results_for_report))   # expected 30: one tuple per pair
+#print(results_for_report[0])     # first pair: 8/144, 0.7746, "Hands-On Preparation"
+
+# M6 Producing a human-friendly review report
+
+# calculating the score bands, mimicing CAT fuzzies
+
+report= pd.DataFrame(results_for_report, columns=['seg_i_position', 'seg_j_position', 'cosine_similarity_score', 'segment_i_content', 'segment_j_content'])
+
+def score_bands(score):
+    # Highest band first: with >= checks, a lower test would also catch higher scores.
+    # Cosine runs 0-1; rounding to 4 decimals makes the top check float-safe
+    # (e.g. 0.9999999999999998 counts as 1.0).
+    # After raw-text dedupe (M1), every 1.0 here is a formatting/tag/case difference.
+    if round(score, 4) == 1.0:
+        return '100 (formatting differences)'
+    elif score >= 0.95:
+        return '95-99'
+    elif score >= 0.85:
+        return '85-94'
+    elif score >= 0.75:
+        return '75-84'
+    else:
+        return 'below threshold'   # shouldn't happen: M5 kept only >= 0.75
+  
+report['band'] = report['cosine_similarity_score'].apply(score_bands)
+sorted_report = report.sort_values('cosine_similarity_score', ascending=False )
+
+
+#print(sorted_report.shape)
+#print(sorted_report.head())
+print(sorted_report['band'].value_counts())
+
+report_output_path = r'C:\@my stuff\@study\Programming\pytorch-nlp-journey\week3-10_SimilarityFinder\QA_report_for_verification.csv'
+sorted_report.to_csv(report_output_path,index=False)
