@@ -185,7 +185,12 @@ Rig (canonical), raw counts, 2026-12-10:
   30 pairs >= 0.75 out of 124,750 (~0.02%):
   75-84: 13 · 100 (formatting differences): 9 · 85-94: 6 · 95-99: 2
 Rig (canonical), TF-IDF:
-  [TODO: fill in from the rig rerun]
+  Band	Raw counts	TF-IDF
+100 (formatting)	9	9 ✅ unchanged
+95–99	2	3 ↑
+85–94	6	5
+75–84	13	7 ↓
+Total	30	24
 Laptop (different data file; compare only within this block), 2026-12-11:
   raw counts: 75-84: 21 · 100: 4 · 95-99: 1 · 85-94: 1  = 27
   TF-IDF:     75-84: 11 · 100: 4 · 85-94: 3 · 95-99: 0  = 18
@@ -481,7 +486,7 @@ print(f'The max of df is {df.max()}')
 # M4 cosine similarity starts here
 # establishing S - the dot product matrix of A
 
-X = A # it's A (basic cosine similarity) or A_tfidf (tf-idf). 
+X = A_tfidf # it's A (basic cosine similarity) or A_tfidf (tf-idf). 
 S = X @ X.T
 
 print(f'The shape of S is {S.shape}')
