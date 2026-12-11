@@ -7,11 +7,16 @@ PURPOSE
 -------
 Find pairs of source segments inside one TM that are near-duplicates of each
 other (internal fuzzy matches), score them with cosine similarity on word-count
-vectors, and report them in CAT-style match bands.
+vectors (raw or TF-IDF weighted), and report them in CAT-style match bands.
 
 DATA
 ----
 Input:      parsed_tmx_raw_CleanedUp.csv  (regex-cleaned parser output)
+            CANONICAL copy = the rig's file. The laptop's copy differs
+            (2,065 vs 2,243 duplicates; V 1,788 vs 1,863): compare results
+            only within one machine.  [TODO: sync the files; print a
+            fingerprint at start (duplicates, V) and check it against
+            2,243 / 1,863]
 Reference:  parsed_tmx_raw.csv            (untouched; kept for data preservation)
 Columns:    source, target, target_lang, source_len, target_len
 Corpus:     LIUNA project, EN -> ES-US, 8,552 segments
@@ -23,7 +28,10 @@ PIPELINE (milestones)
 M1  Load & sample      -> clean list of source segments
 M2  Vocabulary         -> dict: word -> column index
 M3  Count matrix       -> A, shape (N, V): one row per segment, one column per word
-M4  Similarity matrix  -> S = A @ A.T, shape (N, N), normalised to cosine similarity
+M7  TF-IDF (optional)  -> A_tfidf = A * idf, same shape as A  (built after M6,
+                          placed before M4 in the script)
+M4  Similarity matrix  -> S = X @ X.T with X = A or A_tfidf, shape (N, N),
+                          normalised to cosine similarity
 M5  Pair extraction    -> upper triangle only (no self-pairs, no duplicate pairs),
                           filtered by threshold
 M6  Report             -> DataFrame (seg_i, seg_j, score), sorted, exported to CSV,
@@ -74,6 +82,15 @@ via broadcasting: (N, 1) against (1, N)
     cos = 3 / (sqrt(3) * sqrt(5)) = ~0.77
     (confirmed on real data in M5: pair 8/144 = 0.7746, 3 shared tokens,
     sizes 3 and 5)
+TF-IDF (M7):
+  - df  = (A > 0).sum(axis=0): in how many segments each word appears, (V,)
+  - idf = log10(N / df): 0 for a word in every segment; up to log10(N)
+          for a word in one segment. The log compresses the gaps between
+          rare words and sends "everywhere" words to 0
+  - A_tfidf = A * idf: broadcasting (N, V) * (V,) -> (N, V); every row is
+    reweighted by the same per-word weights
+  - Edge cases: df = 0 -> N / 0 -> inf (smoothing: df + 1); a segment made
+    only of "everywhere" words -> all-zero row -> norm 0 -> 0 / 0 -> NaN
 
 DESIGN DECISIONS
 ----------------
@@ -147,10 +164,34 @@ Decided 2026-12-09/10 (M6):
 - CSV exported with index=False to an absolute path (a relative name lands
   in the terminal's working directory, here VS Code's install folder).
 
-RESULTS (500-segment sample, 2026-12-10)
-----------------------------------------
-30 pairs >= 0.75 out of 124,750 (~0.02%):
+Decided 2026-12-11 (M7):
+- TF-IDF is optional, via a switch before M4: X = A (raw counts) or
+  X = A_tfidf (weighted); S = X @ X.T. Both sides of the dot product come
+  from the same matrix. M5-M6 run unchanged.
+- The M7 block sits ABOVE M4 in the script although it was built after M6:
+  Python runs top to bottom, so A_tfidf must exist before S is computed.
+- No smoothing needed here: every word in the vocabulary comes from the
+  sample, so df >= 1. Zero-row check = 0: the most widespread word
+  (df = 190 of 500, laptop run) still has idf = log10(500/190) = ~0.42 > 0.
+- When to use which:
+    X = A        -> translation reuse / CAT leverage (values the shared
+                    sentence frame a translator can reuse)
+    X = A_tfidf  -> topic / meaning similarity (search, clustering:
+                    values the distinctive words)
+
+RESULTS (500-segment sample)
+----------------------------
+Rig (canonical), raw counts, 2026-12-10:
+  30 pairs >= 0.75 out of 124,750 (~0.02%):
   75-84: 13 · 100 (formatting differences): 9 · 85-94: 6 · 95-99: 2
+Rig (canonical), TF-IDF:
+  [TODO: fill in from the rig rerun]
+Laptop (different data file; compare only within this block), 2026-12-11:
+  raw counts: 75-84: 21 · 100: 4 · 95-99: 1 · 85-94: 1  = 27
+  TF-IDF:     75-84: 11 · 100: 4 · 85-94: 3 · 95-99: 0  = 18
+  -> TF-IDF demotes template-shaped pairs (shared frame = common words,
+     low IDF; differing topic words = rare, high IDF). The 100 band is
+     unchanged: identical token lists stay identical after weighting.
 
 LESSONS FOR LOCALIZATION (interview talking points)
 ---------------------------------------------------
@@ -206,6 +247,13 @@ stakeholders, and design where a human must stay in the loop.
     A.sum() = 7,175 matched a separate token count; the 42 empty rows were
     found again by the placeholder checker. Two routes to one number beat
     trusting one.
+12. The right measure depends on the business question.
+    TF-IDF cut the laptop sample's pairs from 27 to 18 by demoting
+    template-shaped segments ("Tell participants the goal of the activity:
+    learn about X / Y"). For search or clustering that is better; for a
+    translator those templates are exactly the useful fuzzy matches, since
+    in most languages only the differing words change. Raw counts (or
+    edit-based scores) serve translation reuse; TF-IDF serves meaning.
 
 KA ITEMS EXERCISED
 ------------------
@@ -213,7 +261,8 @@ FundMath-LinAlg-004 (cosine similarity), LinAlg-003 (matmul, A @ A.T),
 LinAlg-005 (dot product), LinAlg-007 (L2 norm), Ph1-Python-005 (broadcasting),
 Ph1-Python-006 (indexing), Ph1-Python-008 (DataFrame),
 Ph1-Python-002 (dicts; enumerate; .items()), np.argmax / axis,
-np.triu, np.where, zip, tuples, pandas .apply / .value_counts / .to_csv
+np.triu, np.where, zip, tuples, pandas .apply / .value_counts / .to_csv,
+TF-IDF (df, idf, log10, broadcasting a 1D weight row)
 
 VERSION LOG
 -----------
@@ -244,12 +293,18 @@ v0.8  2026-12-08  M5 closed: np.triu(k=1) + np.where(>= 0.75) -> 30 pairs out
 v0.9  2026-12-10  M6 closed, M1-M6 complete: report DataFrame, score_bands()
                   via .apply, band counts (13 / 9 / 6 / 2 = 30), CSV export.
                   Lessons for localization collected (section above).
+v1.0  2026-12-11  M7 TF-IDF: df, idf = log10(N/df), A_tfidf = A * idf;
+                  switch X = A / A_tfidf before M4. Laptop comparison
+                  27 -> 18 pairs (template pairs demoted, 100 band unchanged).
+                  Found that the laptop's data file differs from the rig's.
+                  Lesson 12 added.
 
-next planned (last update: 12/10):
-Apply TF-IDF to A (df -> idf = log(N/df) -> A * idf), rerun M4-M6, and
-compare band counts before/after. Then the TODOs: TM row mapping, pathlib,
-empty-row guard, scaling beyond the 500-segment sample.
+next planned (last update: 12/11):
+Rig rerun with X = A and X = A_tfidf; fill in RESULTS; list which pairs
+dropped out of 75-84 and which rose. Then the TODOs: file fingerprint/sync,
+TM row mapping, pathlib, empty-row guard, scaling beyond the sample.
 """
+
 
 
 import numpy as np
@@ -405,10 +460,29 @@ row_id_for_the_highest_token_count = np.argmax(row_with_the_highest_token_count)
 #print(list_from_sampled_dataset[row_id_for_the_highest_token_count])
 print(reverse_vocab_pool_dictionary[np.argmax(A[row_id_for_the_highest_token_count])])
 
+
+
+# M7 TF-IDF addition. 
+# chronologically added after M6, but needs to exist before M4
+# to allow flexible choice of variable used for similarity
+
+df = (A > 0).sum(axis=0)  # note it squishes, so the result is 1D: (1863,)
+N = A.shape[0]
+idf = np.log10(N/df) # still squished into 1D
+A_tfidf = A * idf # broadcasting applies, so back to 500x1863
+
+print(f'The shape of df is {df.shape}')
+print(f'The shape of idf is {idf.shape}')
+print(f'The shape of A_tfidf is {A_tfidf.shape}')
+print(f'The max of df is {df.max()}')
+
+# print((A_tfidf.sum(axis=1) == 0).sum()) # just sanity checking if there are any 0 results, 0 expected as the output
+
 # M4 cosine similarity starts here
 # establishing S - the dot product matrix of A
 
-S = A @ A.T
+X = A # it's A (basic cosine similarity) or A_tfidf (tf-idf). 
+S = X @ X.T
 
 print(f'The shape of S is {S.shape}')
 
@@ -502,4 +576,4 @@ sorted_report = report.sort_values('cosine_similarity_score', ascending=False )
 print(sorted_report['band'].value_counts())
 
 report_output_path = r'C:\@my stuff\@study\Programming\pytorch-nlp-journey\week3-10_SimilarityFinder\QA_report_for_verification.csv'
-sorted_report.to_csv(report_output_path,index=False)
+#sorted_report.to_csv(report_output_path,index=False)
