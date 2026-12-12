@@ -191,6 +191,7 @@ Rig (canonical), TF-IDF:
 85–94	6	5
 75–84	13	7 ↓
 Total	30	24
+
 Laptop (different data file; compare only within this block), 2026-12-11:
   raw counts: 75-84: 21 · 100: 4 · 95-99: 1 · 85-94: 1  = 27
   TF-IDF:     75-84: 11 · 100: 4 · 85-94: 3 · 95-99: 0  = 18
@@ -358,7 +359,7 @@ empty_segments = dataset[is_empty_source_combined]
 # removing the empty segments from the dataset
 dataset_no_empty_segments = dataset[~is_empty_source_combined]
 
-print(f'The shape of the dataset after cleaning empty segments is: {dataset_no_empty_segments.shape}')
+#print(f'The shape of the dataset after cleaning empty segments is: {dataset_no_empty_segments.shape}')
 
 # deduping - removing duplicates from the dataset with no empty segments:
 # WHY? to remove what CAT would count as repetitions, multiple instaces of identical segments would
@@ -367,7 +368,7 @@ print(f'The shape of the dataset after cleaning empty segments is: {dataset_no_e
 is_duplicate_source = dataset_no_empty_segments.duplicated(subset='source')
 
 count_of_duplicates = is_duplicate_source.sum()
-print(f'The total count of found duplicated segments is {count_of_duplicates}')
+#print(f'The total count of found duplicated segments is {count_of_duplicates}')
 # veryfing what was identified as duplicates
 # print(f"The 5 most common duplicates are: {dataset_no_empty_segments['source'].value_counts().head(5)}")
 
@@ -420,9 +421,9 @@ for entry in list_from_sampled_dataset:
             counter = len(vocab_pool)
             vocab_pool[token] = counter
 
-print(f'Checking the number of unique words generated: {len(vocab_pool)}')
-print(f'And checking the number of empty segments in the cleaned up dataset: {empty_lists_entry}')
-print(f'The length of the list_of_tokenized_sentences is: {len(list_of_tokenized_sentences)}')
+#print(f'Checking the number of unique words generated: {len(vocab_pool)}')
+#print(f'And checking the number of empty segments in the cleaned up dataset: {empty_lists_entry}')
+#print(f'The length of the list_of_tokenized_sentences is: {len(list_of_tokenized_sentences)}')
 
 
 # and building the flipped dictionary to allow column-to-word check
@@ -452,7 +453,7 @@ for sentence in list_of_tokenized_sentences:
     tokens_total += len(sentence)
 
 #print(tokens_total)
-print(f'Check if the A loop yielded same token total as the length of the list: {tokens_total == A.sum()}')
+#print(f'Check if the A loop yielded same token total as the length of the list: {tokens_total == A.sum()}')
 
 # sanity checks:
 print(A.max())
@@ -466,95 +467,25 @@ row_id_for_the_highest_token_count = np.argmax(row_with_the_highest_token_count)
 print(reverse_vocab_pool_dictionary[np.argmax(A[row_id_for_the_highest_token_count])])
 
 
-
 # M7 TF-IDF addition. 
 # chronologically added after M6, but needs to exist before M4
 # to allow flexible choice of variable used for similarity
+# in v1.1 replaced for a single function call that takes either bag-of-words or tf-idf
+
 
 df = (A > 0).sum(axis=0)  # note it squishes, so the result is 1D: (1863,)
 N = A.shape[0]
 idf = np.log10(N/df) # still squished into 1D
 A_tfidf = A * idf # broadcasting applies, so back to 500x1863
 
+
+'''
 print(f'The shape of df is {df.shape}')
 print(f'The shape of idf is {idf.shape}')
 print(f'The shape of A_tfidf is {A_tfidf.shape}')
 print(f'The max of df is {df.max()}')
-
-# print((A_tfidf.sum(axis=1) == 0).sum()) # just sanity checking if there are any 0 results, 0 expected as the output
-
-# M4 cosine similarity starts here
-# establishing S - the dot product matrix of A
-
-X = A_tfidf # it's A (basic cosine similarity) or A_tfidf (tf-idf). 
-S = X @ X.T
-
-print(f'The shape of S is {S.shape}')
-
-# establishing the norms - using the diagonal 
-norms = np.sqrt(np.diag(S))
-print(f'The shape of norms array is {norms.shape}')
-print(f'The first three norms are {norms[:3]}')
-
-norms_as_column = norms.reshape(len(norms), 1)
-norms_as_row = norms.reshape(1, len(norms)) 
-
-denominator_for_cosine_similarity = norms_as_column * norms_as_row
-
-cosine_similarity = S / denominator_for_cosine_similarity
-
-#print(cosine_similarity.shape)
-#print(cosine_similarity[:3, :3])
-
-
-# ======================================================================
-# M5  PAIR EXTRACTION
-# Keep each real pair once, filter by the lowest CAT band, collect for M6.
-# ======================================================================
-
-# np.triu = TRIangle Upper. k=1 starts one step ABOVE the diagonal, so it
-# zeroes the diagonal (self-pairs, always 1.0) and everything below it
-# (mirror pairs: S is symmetric, so S[j, i] repeats S[i, j]).
-upper = np.triu(cosine_similarity, k=1)
-
-# np.where(condition) on a 2D array returns two arrays: the row positions
-# and the column positions of every cell where the condition is True.
-# 0.75 = start of the lowest CAT-style band (75-84). Use >= so 0.75 counts.
-rows, cols = np.where(upper >= 0.75)
-print(len(rows))   # 30 pairs out of N(N-1)/2 = 124,750 (~0.02%)
-
-# INSPECTION ONLY: read the first five pairs as a reviewer would.
-# k = the pair number; rows[k] and cols[k] = the two segment positions.
-# Positions in the cosine matrix = indices in list_from_sampled_dataset,
-# because A was built from that list in order.
-
+print((A_tfidf.sum(axis=1) == 0).sum()) # just sanity checking if there are any 0 results, 0 expected as the output
 '''
-for k in range(5):
-    print(rows[k], cols[k])                       # the pair's two segment positions
-    print(upper[rows[k], cols[k]])                # their cosine score
-    print(list_from_sampled_dataset[rows[k]])     # text of segment i
-    print(list_from_sampled_dataset[cols[k]])     # text of segment j
-    print('\n')
-'''
-# COLLECT ALL PAIRS for the M6 report.
-# zip walks rows and cols side by side; i and j ARE the segment positions
-# (zip hands over the values, not a counter), so no rows[...] lookup needed.
-# One tuple per pair, in reviewer order: positions (traceability),
-# score (banding), both texts (human review).
-# Note: values from NumPy arrays print as np.int64 / np.float64; they
-# behave like normal ints and floats.
-results_for_report = []
-for i, j in zip(rows, cols):
-    results_for_report.append((i, j, upper[i, j], list_from_sampled_dataset[i], list_from_sampled_dataset[j]))
-
-#print(len(results_for_report))   # expected 30: one tuple per pair
-#print(results_for_report[0])     # first pair: 8/144, 0.7746, "Hands-On Preparation"
-
-# M6 Producing a human-friendly review report
-
-# calculating the score bands, mimicing CAT fuzzies
-
-report= pd.DataFrame(results_for_report, columns=['seg_i_position', 'seg_j_position', 'cosine_similarity_score', 'segment_i_content', 'segment_j_content'])
 
 def score_bands(score):
     # Highest band first: with >= checks, a lower test would also catch higher scores.
@@ -571,14 +502,88 @@ def score_bands(score):
         return '75-84'
     else:
         return 'below threshold'   # shouldn't happen: M5 kept only >= 0.75
-  
-report['band'] = report['cosine_similarity_score'].apply(score_bands)
-sorted_report = report.sort_values('cosine_similarity_score', ascending=False )
+
+def run_report(X):
+    S = X @ X.T  # previous stand-alone M4, cosine similarity. establishing S - the dot product matrix of A
+    
+    # establishing the norms - using the diagonal 
+    norms = np.sqrt(np.diag(S))
+    #print(f'The shape of norms array is {norms.shape}')
+    #print(f'The first three norms are {norms[:3]}')
+    #print(f'The shape of S is {S.shape}')
+    #print(cosine_similarity.shape)
+    #print(cosine_similarity[:3, :3])
 
 
-#print(sorted_report.shape)
-#print(sorted_report.head())
-print(sorted_report['band'].value_counts())
+    norms_as_column = norms.reshape(len(norms), 1)
+    norms_as_row = norms.reshape(1, len(norms)) 
+
+    denominator_for_cosine_similarity = norms_as_column * norms_as_row
+
+    cosine_similarity = S / denominator_for_cosine_similarity
+        
+    # ======================================================================
+    # M5  PAIR EXTRACTION
+    # Keep each real pair once, filter by the lowest CAT band, collect for M6.
+    # ======================================================================
+
+    # np.triu = TRIangle Upper. k=1 starts one step ABOVE the diagonal, so it
+    # zeroes the diagonal (self-pairs, always 1.0) and everything below it
+    # (mirror pairs: S is symmetric, so S[j, i] repeats S[i, j]).
+    upper = np.triu(cosine_similarity, k=1)
+
+    # np.where(condition) on a 2D array returns two arrays: the row positions
+    # and the column positions of every cell where the condition is True.
+    # 0.75 = start of the lowest CAT-style band (75-84). Use >= so 0.75 counts.
+    rows, cols = np.where(upper >= 0.75)
+    # print(len(rows))   # 30 pairs out of N(N-1)/2 = 124,750 (~0.02%)
+
+    # INSPECTION ONLY: read the first five pairs as a reviewer would.
+    # k = the pair number; rows[k] and cols[k] = the two segment positions.
+    # Positions in the cosine matrix = indices in list_from_sampled_dataset,
+    # because A was built from that list in order.
+
+    '''
+    for k in range(5):
+        print(rows[k], cols[k])                       # the pair's two segment positions
+        print(upper[rows[k], cols[k]])                # their cosine score
+        print(list_from_sampled_dataset[rows[k]])     # text of segment i
+        print(list_from_sampled_dataset[cols[k]])     # text of segment j
+        print('\n')
+    '''
+    # COLLECT ALL PAIRS for the M6 report.
+    # zip walks rows and cols side by side; i and j ARE the segment positions
+    # (zip hands over the values, not a counter), so no rows[...] lookup needed.
+    # One tuple per pair, in reviewer order: positions (traceability),
+    # score (banding), both texts (human review).
+    # Note: values from NumPy arrays print as np.int64 / np.float64; they
+    # behave like normal ints and floats.
+    results_for_report = []
+    for i, j in zip(rows, cols):
+        results_for_report.append((i, j, upper[i, j], list_from_sampled_dataset[i], list_from_sampled_dataset[j]))
+
+    #print(len(results_for_report))   # expected 30: one tuple per pair
+    #print(results_for_report[0])     # first pair: 8/144, 0.7746, "Hands-On Preparation"
+    
+    # M6 Producing a human-friendly review report
+    # calculating the score bands, mimicing CAT fuzzies
+
+    report = pd.DataFrame(results_for_report, columns=['seg_i_position', 'seg_j_position', 'cosine_similarity_score', 'segment_i_content', 'segment_j_content'])
+    report['band'] = report['cosine_similarity_score'].apply(score_bands)
+    sorted_report = report.sort_values('cosine_similarity_score', ascending=False )
+    #print(sorted_report.shape)
+    #print(sorted_report.head())
+    #print(sorted_report['band'].value_counts())
+
+    return sorted_report
+    
+report_raw = run_report(A)
+report_tfidf = run_report(A_tfidf)
+
+print(report_raw['band'].value_counts())
+print(report_tfidf['band'].value_counts())
+
+report_merged = pd.merge(report_raw,report_tfidf, how='outer', on=['seg_i_position', 'seg_j_position'], suffixes=('_raw', '_tfidf'))
 
 report_output_path = r'C:\@my stuff\@study\Programming\pytorch-nlp-journey\week3-10_SimilarityFinder\QA_report_for_verification.csv'
-#sorted_report.to_csv(report_output_path,index=False)
+report_merged.to_csv(report_output_path,index=False)
